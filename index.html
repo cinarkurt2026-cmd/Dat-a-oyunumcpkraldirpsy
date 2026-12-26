@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Datça Flex City</title>
+  <style>
+    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:#09111e; font-family:system-ui,-apple-system,sans-serif; touch-action:none; }
+    #hud { position:fixed; top:12px; left:12px; right:12px; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; pointer-events:none; z-index:10; }
+    .pill { background:rgba(9,17,30,.84); color:#f8fafc; padding:8px 13px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid rgba(255,255,255,.16); backdrop-filter:blur(6px); }
+    #quest { position:fixed; top:56px; left:12px; background:rgba(15,23,42,.82); color:#e2e8f0; padding:7px 12px; border-radius:12px; font-size:12px; z-index:10; border:1px solid rgba(148,163,184,.25); }
+    #dialog { position:fixed; left:14px; right:14px; bottom:168px; background:rgba(9,17,30,.95); color:#fff; padding:13px 15px; border-radius:16px; display:none; z-index:12; border:1px solid rgba(96,165,250,.45); box-shadow:0 12px 30px rgba(0,0,0,.45); }
+    #dialog small { color:#93c5fd; display:block; font-weight:700; margin-bottom:3px; text-transform:uppercase; letter-spacing:.04em; }
+    #joyBase { position:fixed; left:22px; bottom:22px; width:118px; height:118px; border-radius:50%; background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.34); z-index:11; }
+    #joyKnob { position:relative; left:33px; top:33px; width:52px; height:52px; border-radius:50%; background:linear-gradient(145deg,#ffffff,#cbd5e1); box-shadow:0 4px 14px rgba(0,0,0,.35); }
+    .actions { position:fixed; right:20px; bottom:26px; display:flex; flex-direction:column; gap:10px; z-index:11; }
+    .btn { width:92px; height:48px; border-radius:14px; border:none; color:#fff; font-weight:700; font-size:13px; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+    #talkBtn { background:#2563eb; }
+    #carBtn { background:#0f766e; }
+    #fishBtn { background:#d97706; display:none; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="pill">Datça Sahil • Flex City</div>
+    <div class="pill" id="stats">₺1.250 • Flex 100 • 0 km/s</div>
+  </div>
+  <div id="quest">Araca yaklaş → <b>Bin</b> → Joystick ile gez. Sahilde <b>Olta At</b>, NPC'lerle <b>Konuş</b>.</div>
+  <div id="dialog"></div>
+  <div id="joyBase"><div id="joyKnob"></div></div>
+  <div class="actions">
+    <button class="btn" id="fishBtn">Olta At</button>
+    <button class="btn" id="carBtn">Bin</button>
+    <button class="btn" id="talkBtn">Konuş</button>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#7cc4f8');
+    scene.fog = new THREE.FogExp2('#9ad0f5', 0.0028);
+
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 700);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight('#e0f2fe', '#3f4e5e', 1.15));
+    const sun = new THREE.DirectionalLight('#fffbeb', 1.9);
+    sun.position.set(60, 90, 45);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    const d = 120;
+    sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+    scene.add(sun);
+
+    // Gerçekçi Datça yol/sahil dokusu (harita kareleri yüklenemezse taban)
+    function makeDatcaGroundTexture() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 1024;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#273244';
+      ctx.fillRect(0, 0, 1024, 1024);
+      ctx.fillStyle = '#d6c7a9';
+      ctx.fillRect(0, 210, 1024, 82);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 292, 1024, 44);
+      ctx.fillStyle = '#18202c';
+      ctx.fillRect(0, 336, 1024, 180);
+      ctx.strokeStyle = '#f8fafc';
+      ctx.setLineDash([28, 22]);
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(0, 426); ctx.lineTo(1024, 426); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#18202c';
+      ctx.fillRect(465, 516, 112, 508);
+      for (let i = 0; i < 420; i++) {
+        const x = Math.random() * 1024;
+        const y = 530 + Math.random() * 494;
+        ctx.fillStyle = i % 2 ? '#5a7d3b' : '#73994b';
+        ctx.fillRect(x, y, 7, 7);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(460, 460),
+      new THREE.MeshStandardMaterial({ map: makeDatcaGroundTexture(), roughness: 0.85 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 3x3 Datça harita mozağı (OSM/Carto)
+    const tileLoader = new THREE.TextureLoader();
+    tileLoader.setCrossOrigin('anonymous');
+    const tileGroup = new THREE.Group();
+    tileGroup.position.set(0, 0.06, 10);
+    const tileSize = 68;
+    for (let gx = -1; gx <= 1; gx++) {
+      for (let gz = -1; gz <= 1; gz++) {
+        const x = 19249 + gx;
+        const y = 12661 + gz;
+        tileLoader.load(
+          `https://a.basemaps.cartocdn.com/rastertiles/voyager/15/${x}/${y}.png`,
+          (tex) => {
+            const m = new THREE.Mesh(
+              new THREE.PlaneGeometry(tileSize, tileSize),
+              new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.58 })
+            );
+            m.rotation.x = -Math.PI / 2;
+            m.position.set(gx * tileSize, 0, gz * tileSize);
+            tileGroup.add(m);
+          },
+          undefined,
+          () => {}
+        );
+      }
+    }
+    scene.add(tileGroup);
+
+    // Hareketli Datça denizi
+    const seaGeo = new THREE.PlaneGeometry(540, 170, 56, 18);
+    const sea = new THREE.Mesh(
+      seaGeo,
+      new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.2, metalness: 0.45, transparent: true, opacity: 0.92 })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(0, 0.35, -135);
+    scene.add(sea);
+
+    // Binalar
+    const bColors = ['#f8fafc', '#f1f5f9', '#fef3c7', '#e0f2fe'];
+    for (let i = 0; i < 28; i++) {
+      const w = 11 + (i % 3) * 4;
+      const d = 10 + (i % 2) * 4;
+      const h = 8 + (i % 4) * 3.5;
+      const house = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color: bColors[i % bColors.length], roughness: 0.7 }));
+      body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.7, d + 0.6), new THREE.MeshStandardMaterial({ color: i % 3 === 0 ? '#1d4ed8' : '#b45309', roughness: 0.6 }));
+      roof.position.y = h + 0.35;
+      house.add(body, roof);
+      const col = (i % 7) - 3;
+      const row = Math.floor(i / 7);
+      house.position.set(col * 36, 0, 42 + row * 32);
+      scene.add(house);
+    }
+
+    // Eklemli insan modeli + isteğe bağlı .glb desteği
+    function createHuman({ shirt, pants, hair, role, line, isPolice = false, isFisher = false, isWoman = false }) {
+      const root = new THREE.Group();
+      const rig = new THREE.Group();
+      root.add(rig);
+
+      const skinMat = new THREE.MeshStandardMaterial({ color: isWoman ? '#f5cba7' : '#e0ac69', roughness: 0.62 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirt, roughness: 0.58 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pants, roughness: 0.75 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hair, roughness: 0.72 });
+
+      const makeLeg = (x) => {
+        const g = new THREE.Group(); g.position.set(x, 0.82, 0);
+        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.62, 6, 10), pantsMat);
+        leg.position.y = -0.36; leg.castShadow = true;
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.3), shoeMat);
+        shoe.position.set(0, -0.74, 0.05);
+        g.add(leg, shoe);
+        return g;
+      };
+      const legL = makeLeg(-0.14), legR = makeLeg(0.14);
+      rig.add(legL, legR);
+
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(isWoman ? 0.21 : 0.25, 0.56, 8, 12), shirtMat);
+      torso.position.y = 1.24; torso.castShadow = true;
+      rig.add(torso);
+
+      const makeArm = (x) => {
+        const g = new THREE.Group(); g.position.set(x, 1.54, 0);
+        const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.52, 6, 8), shirtMat);
+        arm.position.y = -0.26; arm.castShadow = true;
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), skinMat);
+        hand.position.y = -0.56;
+        g.add(arm, hand);
+        return g;
+      };
+      const armL = makeArm(-0.34), armR = makeArm(0.34);
+      rig.add(armL, armR);
+
+      const head = new THREE.Group(); head.position.y = 1.84;
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 16), skinMat); skull.castShadow = true;
+      const eyeMat = new THREE.MeshBasicMaterial({ color: '#0f172a' });
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat);
+      eyeL.position.set(-0.07, 0.03, 0.19); eyeR.position.set(0.07, 0.03, 0.19);
+      const hairMesh = new THREE.Mesh(new THREE.SphereGeometry(isWoman ? 0.235 : 0.22, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+      hairMesh.position.y = 0.03; hairMesh.rotation.x = -0.25;
+      head.add(skull, eyeL, eyeR, hairMesh);
+
+      if (isPolice) {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.13, 16), new THREE.MeshStandardMaterial({ color: '#172554' }));
+        cap.position.y = 0.21;
+        const brim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.18), new THREE.MeshStandardMaterial({ color: '#090d16' }));
+        brim.position.set(0, 0.17, 0.16);
+        const badge = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.04), new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.8, roughness: 0.2 }));
+        badge.position.set(0, 1.42, 0.23);
+        rig.add(badge); head.add(cap, brim);
+      }
+      if (isFisher) {
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 3.6, 8), new THREE.MeshStandardMaterial({ color: '#78350f' }));
+        rod.position.set(0.36, 1.9, -1.25); rod.rotation.x = Math.PI * 0.36;
+        rig.add(rod);
+      }
+      rig.add(head);
+      root.userData = { rig, legL, legR, armL, armR, role, line, isFisher, phase: Math.random() * 6.28 };
+
+      const glbMap = { 'Polis Memuru': './models/police.glb', 'Balıkçı': './models/fisher.glb', 'Kadın': './models/woman.glb', 'Erkek': './models/man.glb' };
+      if (glbMap[role]) {
+        new GLTFLoader().load(glbMap[role], (gltf) => {
+          rig.visible = false;
+          gltf.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+          root.add(gltf.scene);
+        }, undefined, () => {});
+      }
+      return root;
+    }
+
+    const player = createHuman({ shirt: '#0f172a', pants: '#1e293b', hair: '#111827', role: 'Sen', line: '' });
+    player.position.set(0, 0, 16);
+    scene.add(player);
+
+    const npcs = [
+      { m: createHuman({ shirt: '#1d4ed8', pants: '#0f172a', hair: '#111827', isPolice: true, role: 'Polis Memuru', line: 'Sahil devriyesi aktif. İstersen arabayla tur atabilirsin.' }), x: 9, z: 6, patrol: true },
+      { m: createHuman({ shirt: '#e11d48', pants: '#334155', hair: '#3b0764', isWoman: true, role: 'Kadın', line: 'Datça sahilde akşam yürüyüşü çok keyifli.' }), x: -10, z: 4, patrol: true },
+      { m: createHuman({ shirt: '#059669', pants: '#3f3f46', hair: '#27272a', role: 'Erkek', line: 'Yanındaki kırmızı araç çalışıyor, Bin tuşuna bas.' }), x: 17, z: 18, patrol: true },
+      { m: createHuman({ shirt: '#d97706', pants: '#1e3a8a', hair: '#78350f', isFisher: true, role: 'Balıkçı', line: 'Kıyıya inip Olta At tuşuna bas, balığı getirip sat.' }), x: -20, z: -28, patrol: false }
+    ];
+    npcs.forEach(n => { n.m.position.set(n.x, 0, n.z); scene.add(n.m); });
+
+    // Sürülebilir araç (ön far + dönen tekerlekler)
+    const car = new THREE.Group();
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.85, 4.5), new THREE.MeshStandardMaterial({ color: '#dc2626', metalness: 0.55, roughness: 0.25 }));
+    chassis.position.y = 0.72; chassis.castShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.72, 2.25), new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.75, roughness: 0.15 }));
+    cabin.position.set(0, 1.4, -0.2); cabin.castShadow = true;
+    const lightMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.18, 0.08), lightMat); hlL.position.set(-0.78, 0.78, 2.26);
+    const hlR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.18, 0.08), lightMat); hlR.position.set(0.78, 0.78, 2.26);
+    car.add(chassis, cabin, hlL, hlR);
+
+    const wheels = [];
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.85 });
+    [[-1.18, 0.42, 1.38], [1.18, 0.42, 1.38], [-1.18, 0.42, -1.38], [1.18, 0.42, -1.38]].forEach(([wx, wy, wz]) => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(wx, wy, wz); car.add(w); wheels.push(w);
+    });
+    car.position.set(12, 0, 14);
+    scene.add(car);
+
+    let cash = 1250, flex = 100, fishCount = 0, inCar = false, carSpeed = 0;
+    let moveX = 0, moveZ = 0, camYaw = 0, camPitch = 0.34;
+    const joyBase = document.getElementById('joyBase');
+    const joyKnob = document.getElementById('joyKnob');
+    let joyId = null, camId = null, lastX = 0, lastY = 0;
+
+    addEventListener('touchstart', (e) => {
+      for (const t of e.changedTouches) {
+        const r = joyBase.getBoundingClientRect();
+        if (t.clientX >= r.left - 24 && t.clientX <= r.right + 24 && t.clientY >= r.top - 24 && t.clientY <= r.bottom + 24) {
+          joyId = t.identifier;
+        } else if (camId === null && t.clientX > innerWidth * 0.35) {
+          camId = t.identifier; lastX = t.clientX; lastY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    addEventListener('touchmove', (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyId) {
+          const r = joyBase.getBoundingClientRect();
+          const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+          let dx = t.clientX - cx, dy = t.clientY - cy;
+          const dist = Math.hypot(dx, dy), max = 38;
+          if (dist > max) { dx = dx / dist * max; dy = dy / dist * max; }
+          joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+          moveX = dx / max; moveZ = dy / max;
+        } else if (t.identifier === camId) {
+          camYaw -= (t.clientX - lastX) * 0.008;
+          camPitch = Math.max(0.14, Math.min(1.05, camPitch + (t.clientY - lastY) * 0.006));
+          lastX = t.clientX; lastY = t.clientY;
+        }
+      }
+    }, { passive: true });
+
+    const endTouch = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyId) { joyId = null; moveX = 0; moveZ = 0; joyKnob.style.transform = 'translate(0,0)'; }
+        if (t.identifier === camId) camId = null;
+      }
+    };
+    addEventListener('touchend', endTouch); addEventListener('touchcancel', endTouch);
+
+    const dialog = document.getElementById('dialog');
+    const statsEl = document.getElementById('stats');
+    const fishBtn = document.getElementById('fishBtn');
+    const carBtn = document.getElementById('carBtn');
+
+    function updateHud() {
+      const kmh = Math.round(Math.abs(carSpeed) * 4.2);
+      statsEl.textContent = `₺${cash.toLocaleString('tr-TR')} • Flex ${flex} • ${inCar ? kmh + ' km/s' : 'Balık ' + fishCount}`;
+    }
+
+    document.getElementById('talkBtn').onclick = () => {
+      let nearest = null, best = 9;
+      for (const n of npcs) {
+        const d = n.m.position.distanceTo(inCar ? car.position : player.position);
+        if (d < best) { best = d; nearest = n; }
+      }
+      if (nearest) {
+        if (nearest.m.userData.isFisher && fishCount > 0) {
+          const earned = fishCount * 250;
+          cash += earned; flex += fishCount * 15; fishCount = 0;
+          updateHud();
+          dialog.style.display = 'block';
+          dialog.innerHTML = `<small>${nearest.m.userData.role}</small>Balıkları sattın, +₺${earned} kazandın!`;
+          return;
+        }
+        dialog.style.display = 'block';
+        dialog.innerHTML = `<small>${nearest.m.userData.role}</small>${nearest.m.userData.line}`;
+      } else {
+        dialog.style.display = 'none';
+      }
+    };
+
+    carBtn.onclick = () => {
+      if (!inCar && player.position.distanceTo(car.position) < 9) {
+        inCar = true; player.visible = false; carBtn.textContent = 'İn';
+      } else if (inCar) {
+        inCar = false; carSpeed = 0; player.visible = true;
+        player.position.set(car.position.x + 2.8, 0, car.position.z);
+        carBtn.textContent = 'Bin';
+      }
+      updateHud();
+    };
+
+    fishBtn.onclick = () => {
+      fishCount += 1; flex += 5; updateHud();
+      dialog.style.display = 'block';
+      dialog.innerHTML = `<small>Sahil</small>Balık tuttun! Balıkçıya gidip satabilirsin.`;
+    };
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      const posAttr = seaGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i), vy = posAttr.getY(i);
+        posAttr.setZ(i, Math.sin(vx * 0.08 + t * 2.2) * 0.35 + Math.cos(vy * 0.12 + t * 1.7) * 0.25);
+      }
+      posAttr.needsUpdate = true;
+
+      const activeObj = inCar ? car : player;
+      const mag = Math.hypot(moveX, moveZ);
+
+      if (inCar) {
+        if (mag > 0.08) {
+          const dirSign = carSpeed >= -0.2 ? 1 : -1;
+          car.rotation.y -= moveX * 2.3 * dt * dirSign;
+          carSpeed = THREE.MathUtils.lerp(carSpeed, -moveZ * 28, dt * 3.5);
+        } else {
+          carSpeed = THREE.MathUtils.lerp(carSpeed, 0, dt * 3.2);
+        }
+        car.position.x += Math.sin(car.rotation.y) * carSpeed * dt;
+        car.position.z += Math.cos(car.rotation.y) * carSpeed * dt;
+        wheels.forEach(w => { w.rotation.x += carSpeed * dt * 2.4; });
+        updateHud();
+      } else {
+        if (mag > 0.08) {
+          const forward = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+          const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+          const dir = new THREE.Vector3().addScaledVector(right, moveX).addScaledVector(forward, -moveZ).normalize();
+          player.position.addScaledVector(dir, 8.5 * dt);
+          player.rotation.y = Math.atan2(dir.x, dir.z);
+          const sw = Math.sin(t * 11) * 0.65;
+          player.userData.legL.rotation.x = sw; player.userData.legR.rotation.x = -sw;
+          player.userData.armL.rotation.x = -sw * 0.7; player.userData.armR.rotation.x = sw * 0.7;
+        } else {
+          player.userData.legL.rotation.x = player.userData.legR.rotation.x = 0;
+          player.userData.armL.rotation.x = player.userData.armR.rotation.x = 0;
+        }
+      }
+
+      for (const n of npcs) {
+        if (!n.patrol) continue;
+        n.m.userData.phase += dt * 0.65;
+        n.m.position.x = n.x + Math.sin(n.m.userData.phase) * 5;
+        n.m.rotation.y = Math.cos(n.m.userData.phase) > 0 ? Math.PI / 2 : -Math.PI / 2;
+        const sw = Math.sin(t * 7.5 + n.m.userData.phase) * 0.45;
+        n.m.userData.legL.rotation.x = sw; n.m.userData.legR.rotation.x = -sw;
+      }
+
+      fishBtn.style.display = (!inCar && activeObj.position.z < -18) ? 'block' : 'none';
+
+      const dist = inCar ? 13.5 : 8.4;
+      camera.position.set(
+        activeObj.position.x + Math.sin(camYaw) * Math.cos(camPitch) * dist,
+        activeObj.position.y + Math.sin(camPitch) * dist + 1.7,
+        activeObj.position.z + Math.cos(camYaw) * Math.cos(camPitch) * dist
+      );
+      camera.lookAt(activeObj.position.x, activeObj.position.y + 1.35, activeObj.position.z);
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+  </script>
+</body>
+</html>
